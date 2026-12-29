@@ -200,6 +200,7 @@ def verify(work, jdk, jar):
         ("VerifyNbt", "VERIFY_NBT PASS checks=2106703", []),
         ("ExtraCases", "EXTRA_NBT PASS callbacks=168392", []),
         (package + "CheckInventory", "INVENTORY PASS checks=514530 orderedComparisons=4591", [jar]),
+        (package + "InventoryCallbacks", "INVENTORY_CALLBACKS PASS cases=6", []),
         (package + "HotCheck", "HOT PASS checks=45028 trace=dda6a7df7ce024f5", []),
         (package + "CtorProbe", "CTOR PASS checks=2954 registry=976 types=79 unusual=[] customHashCalls=1", []),
     )

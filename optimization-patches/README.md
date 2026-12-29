@@ -53,6 +53,7 @@ The build checks 11 integration call sites in the assembled JAR. The regression 
 | VerifyNbt | 2,106,703 checks against the earlier scan and independent map and tag comparisons, including collisions, mutable values and serialized trees |
 | ExtraCases | 168,392 comparisons with callbacks that mutate the tables |
 | CheckInventory | 514,530 checks and 4,591 ordered comparisons using 1,004 bundled criteria, all 976 registered items, empty stacks, tag changes, listener mutations and fallback cases |
+| InventoryCallbacks | Six comparisons against a HashSet for changes on the last two predicates, in-place item replacement and nested grants |
 | HotCheck | 45,028 checks using detached entities and synthetic viewer maps, including passenger changes and live rate overrides |
 | CtorProbe | 2,954 checks covering constructor initialization, overridden accessors, all 976 items and custom hash callbacks |
 

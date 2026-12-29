@@ -208,6 +208,7 @@ final class HwInventorySet<E> extends HashSet<E> {
         }
 
         @Override public boolean hasNext() {
+            if (after == snapshot.entries.length) return false;
             if (index != snapshot) throw new ConcurrentModificationException();
             // An unusual condition that changes the item being evaluated cannot
             // invalidate an earlier negative. Revert to scanning all later entries.

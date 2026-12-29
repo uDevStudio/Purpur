@@ -160,7 +160,11 @@ public final class CheckInventory {
         require(set.remove(rules.get(0)) && set.add(other),"same size replacement");
         require(count(query(set,ItemStack.b))==set.size(),"same size invalidation");
         exercise(set);
-        Iterator<?> it=set.iterator();it.next();it.remove();
+        // Select a fixed rule while still exercising Iterator.remove(). The first
+        // HashSet entry varies with identity hashes and changes the number of matches.
+        Iterator<?> it=set.iterator();
+        while (it.next() != rules.get(1)) { }
+        it.remove();
         require(count(query(set,ItemStack.b))==set.size(),"iterator remove invalidation");
         exercise(set);
         set.removeIf(x -> x==other);
