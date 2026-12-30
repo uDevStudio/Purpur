@@ -18,6 +18,7 @@ TRACKER = NMS + "PlayerChunkMap$EntityTracker.class"
 ENTITY = NMS + "Entity.class"
 DROP = NMS + "EntityItem.class"
 TAG = NMS + "NBTTagCompound.class"
+HEX_COLOR = NMS + "ChatHexColor.class"
 
 # File-content fingerprints include every class and resource. ZIP timestamps and
 # compression are irrelevant. Both legacy variants already have the original hooks.
@@ -105,11 +106,14 @@ def compile_java(jdk, work, dest, cp, sources, *, release=17, debug=True):
         "-J-XX:ActiveProcessorCount=2", *flags, "-d", dest, "-cp", cp, *sources)
 
 
-def build_classes(work, core, kind, jdk, compiler):
+def build_classes(work, core, kind, jdk, compiler, *, hex_colors=False):
     tools = work / "tools"
     hooks = work / "hooks"
     output = work / "output"
-    compile_java(jdk, work, tools, core, sorted((ROOT / "tools").glob("*.java")))
+    sources = sorted((ROOT / "tools").glob("*.java"))
+    if hex_colors:
+        sources.append(ROOT / "tools/hex/PatchHex.java")
+    compile_java(jdk, work, tools, core, sources)
     compile_java(compiler, work, output, core, [ROOT / "src/HwNbtEntries.java"], debug=False)
     compile_java(compiler, work, output, core, [ROOT / "src/HwInventorySet.java", ROOT / "src/HwHotOps.java"])
 
@@ -135,9 +139,13 @@ def build_classes(work, core, kind, jdk, compiler):
 
     patch("PatchEntities", hooks, output)
     patch("PatchInventory", core, output)
+    if hex_colors:
+        patch("PatchHex", core, output)
     changes = files(output)
-    require(set(changes) == RULES | ADDITIONS | {ENTITY, DROP, TRACKING, NBT}, "Unexpected class output")
     replaced, added = RULES | {ENTITY, DROP}, ADDITIONS.copy()
+    if hex_colors:
+        replaced.add(HEX_COLOR)
+    require(set(changes) == replaced | added | {TRACKING, NBT}, "Unexpected class output")
     if kind == "stock":
         # Entity and TrackingPassengers have already received the second transformation.
         for name in set(HOOKS) - {ENTITY, TRACKING}:
@@ -191,9 +199,12 @@ def assemble(core, destination, changes, replaced, added):
     print(f"Verified {len(replaced)} changed and {len(added)} new class files", flush=True)
 
 
-def verify(work, jdk, jar):
+def verify(work, jdk, jar, *, hex_baseline=None):
     tests = work / "tests"
-    compile_java(jdk, work, tests, jar, sorted((ROOT / "test").glob("*.java")))
+    sources = sorted((ROOT / "test").glob("*.java"))
+    if hex_baseline is not None:
+        sources.extend([ROOT / "test/hex/HexCheck.java", ROOT / "test/hex/HexWire.java"])
+    compile_java(jdk, work, tests, jar, sources)
     package = "net.minecraft.server.v1_16_R3."
     cases = (
         ("VerifyHooks", "HOOKS PASS sites=11", [jar]),
@@ -204,14 +215,24 @@ def verify(work, jdk, jar):
         (package + "HotCheck", "HOT PASS checks=45028 trace=dda6a7df7ce024f5", []),
         (package + "CtorProbe", "CTOR PASS checks=2954 registry=976 types=79 unusual=[] customHashCalls=1", []),
     )
-    for name, marker, args in cases:
+
+    def check(runtime, name, marker, args):
         out = run(work, jdk / "bin/java", "-Xmx680m", "-XX:ActiveProcessorCount=2", "-Xverify:all",
-                  "-cp", classpath(tests, jar), name, *args)
+                  "-cp", classpath(tests, runtime), name, *args)
         require(marker in out, f"Unexpected {name} result\n{out}")
         print(next(line for line in out.splitlines() if marker in line), flush=True)
 
+    for case in cases:
+        check(jar, *case)
+    if hex_baseline is not None:
+        reference = work / "hex-reference.bin"
+        for label, runtime in (("base", hex_baseline), ("hex", jar)):
+            count = 0 if label == "base" else 1 << 24
+            check(runtime, "HexCheck", f"HEX CHECK PASS {label} rgb={count} ", [label])
+            check(runtime, "HexWire", f"HEX WIRE PASS {label} packets=128 concurrent=512 ", [label, reference])
 
-def build(source, destination, jdk, compiler):
+
+def build(source, destination, jdk, compiler, *, hex_colors=False):
     require(source.is_file() and source.stat().st_size <= 160_000_000, "Expected a 1171 runtime file")
     require(not destination.exists() and not destination.is_symlink(), "Output must be a new file")
     require(destination.suffix.lower() == ".jar", "Choose a .jar output")
@@ -225,9 +246,9 @@ def build(source, destination, jdk, compiler):
         print(f"Recognized {kind} 1171 runtime", flush=True)
         version = run(work, jdk / "bin/javac", "-version")
         require(any(line.startswith("javac 17.") for line in version.splitlines()), "Use JDK 17 for the build tools")
-        changes, replaced, added = build_classes(work, core, kind, jdk, compiler)
+        changes, replaced, added = build_classes(work, core, kind, jdk, compiler, hex_colors=hex_colors)
         assemble(core, candidate, changes, replaced, added)
-        verify(work, jdk, candidate)
+        verify(work, jdk, candidate, hex_baseline=core if hex_colors else None)
         print("SHA-256", sha(candidate.read_bytes()), flush=True)
         # Hard linking within one filesystem provides atomic creation with no overwrite.
         os.link(candidate, destination)
@@ -240,9 +261,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True, help="New JAR path")
     parser.add_argument("--jdk", type=Path, required=True, help="JDK 17 installation directory")
     parser.add_argument("--compiler", type=Path, help="Optional JDK for the new helpers, targeting Java 17")
+    parser.add_argument("--hex-colors", action="store_true",
+                        help="Also optimize RGB chat color formatting and compare serialized packets")
     options = parser.parse_args()
     try:
         build(options.input.resolve(), options.output.absolute(), options.jdk.resolve(),
-              (options.compiler or options.jdk).resolve())
+              (options.compiler or options.jdk).resolve(), hex_colors=options.hex_colors)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, zipfile.BadZipFile) as error:
         parser.exit(1, f"Build failed: {error}\n")
